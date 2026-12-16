@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: p4icon: p4data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
-<title>P4wny PoE2 Companion</title>
+<title>PoE2 Companion Mac</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
       <button id="btnUpd" class="upd hidden" title="A new version is available">⬆ Update</button>
       <button id="btnCT" title="Click-through (Ctrl+Shift+X)">⇱</button>
       <button id="btnMin" title="Collapse to icon — drag it anywhere, click to open">◉</button>
-      <button id="btnHide" title="Hide (Ctrl+Shift+Space)">—</button>
+      <button id="btnHide" title="Hide (Ctrl+Shift+O)">—</button>
       <button id="btnQuit" title="Quit">✕</button>
     </div>
   </header>
@@ -38,9 +38,9 @@
       <div id="actSum"></div>
       <div class="mapwrap"><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
       <div class="nowbar">
-        <button id="prevZone" title="Previous (Ctrl+Shift+←)">‹</button>
+        <button id="prevZone" title="Previous (Ctrl+Shift+J)">‹</button>
         <div id="nowTitle"></div>
-        <button id="nextZone" title="Next (Ctrl+Shift+→)">›</button>
+        <button id="nextZone" title="Next (Ctrl+Shift+K)">›</button>
       </div>
       <div id="zoneGuide"></div>
       <h4 class="phead">Power-ups here</h4>
@@ -118,7 +118,7 @@
         <button id="punit" title="Switch price unit">⇄ unit</button>
         <button id="pfull" class="primary" title="Open the full tracker (Ctrl+Shift+E)">⤢ Full</button>
       </div>
-      <div class="pchint small"><b>Price check:</b> hover an item in the game and press <kbd id="pcKey">Ctrl+D</kbd>. Or copy an item with Ctrl+C and <button id="pcClip">check copied item</button></div>
+      <div class="pchint small"><b>Price check:</b> copy an English item description in PoE2, then press <kbd id="pcKey">Ctrl+Shift+D</kbd> or <button id="pcClip">check copied item</button></div>
       <input id="psearch" type="search" placeholder="Search… e.g. divine, exalted, essence">
       <div id="pcompare" class="hidden"></div>
       <div id="pstatus" class="muted small"></div>
@@ -142,8 +142,9 @@
 
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab">
+      <p class="muted small">Community edition for Apple Silicon · Free, non-commercial project by FrostLight-Selengrad. Thanks to <a href="https://github.com/P4wnyhof/p4wny-poe2-companion" target="_blank" rel="noopener">P4wnyhof</a> for the original companion and source code.</p>
       <h3>Game log (Client.txt)</h3>
-      <div class="muted small">Used to detect which zone you're in. Usually in <code>…\Path of Exile 2\logs\Client.txt</code>.</div>
+      <div class="muted small">Used to detect which zone you're in. Usually in <code>…/Path of Exile 2/Cache/Logs/Client.txt</code>.</div>
       <input id="logPath" placeholder="Path to Client.txt">
       <div class="row"><button id="logAuto">Auto-detect</button><button id="logPick">Browse…</button><button id="logApply" class="primary">Use</button></div>
       <h3>Overlay</h3>
@@ -180,7 +181,7 @@
     <div id="updSub" class="muted small"></div>
     <div id="updNotes" class="updnotes small"></div>
     <div class="row"><button id="updDl" class="primary">⬇ Download</button><button id="updPage">What's new ↗</button><button id="updSkip">Skip this version</button></div>
-    <div class="muted small">After downloading: extract the zip, then delete the old folder. Your settings, hotkeys and personal bests carry over.</div>
+    <div class="muted small">Quit the app, unzip the update and replace the old .app in Applications. Your settings, hotkeys and personal bests carry over.</div>
   </div>
   <div id="toast" class="hidden"></div>
   <div id="lightbox" class="hidden"><img alt=""><div class="cap"></div></div>

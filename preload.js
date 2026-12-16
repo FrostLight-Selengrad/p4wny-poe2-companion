@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, d) => fn(d));
 
 contextBridge.exposeInMainWorld('api', {
+  smokeReady: () => ipcRenderer.send('smoke:ready'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   autodetectLog: () => ipcRenderer.invoke('log:autodetect'),

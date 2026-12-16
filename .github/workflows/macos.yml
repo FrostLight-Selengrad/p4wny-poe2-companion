@@ -1,0 +1,75 @@
+name: macOS Apple Silicon
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - .github/workflows/macos.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a verified prerelease for this version
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'FrostLight-Selengrad/p4wny-poe2-companion'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm test
+      - run: npm run build:mac
+      - run: npm run smoke:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  prerelease:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist
+      - name: Publish new beta only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(jq -r .version package.json)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]] || exit 0
+          zip="PoE2-Companion-$tag-macos-arm64.zip"
+          (cd dist && sha256sum -c "$zip.sha256")
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Already published $tag, leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$tag" "dist/$zip" "dist/$zip.sha256" \
+            --target "$GITHUB_SHA" --prerelease --title "PoE2 Companion Mac $tag · Apple Silicon" \
+            --notes-file RELEASE.md

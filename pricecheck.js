@@ -3,7 +3,7 @@
 // Trade requests run inside a hidden pathofexile.com page (own session), so they behave
 // exactly like the trade website in a browser, and a login there gives account rate limits.
 const { BrowserWindow, ipcMain, clipboard, screen, shell, Menu } = require('electron');
-const { spawn } = require('child_process');
+const { itemText } = require('./macos');
 const path = require('path');
 const fs = require('fs');
 
@@ -11,8 +11,7 @@ const ORIGIN = 'https://www.pathofexile.com';
 const PARTITION = 'persist:poetrade';
 
 module.exports = function setupPriceCheck({ app, getSettings, saveSettings, preload, rendererDir, toast }) {
-  // ── 1. press Ctrl+C in the game (Windows): one long-lived PowerShell, so each press is instant ──
-  // PowerShell also reads the clipboard for us ("CLIP <base64>"), as a second path next to Electron's.
+  // Read only explicitly copied items. No keyboard simulation.
   const logFile = path.join(app.getPath('userData'), 'pricecheck.log');
   function log(...a) {
     try {
@@ -21,56 +20,6 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
       if (st && st.size > 256 * 1024) fs.writeFileSync(logFile, line); else fs.appendFileSync(logFile, line);
     } catch {}
   }
-  let ps = null, psReady = false, psWait = [], psBuf = '', psQueue = [];
-  function startKeys() {
-    if (process.platform !== 'win32' || ps) return;
-    const script = [
-      "$ErrorActionPreference = 'Continue'",
-      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      "$sig = '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte b, byte s, uint f, UIntPtr e);'",
-      'Add-Type -MemberDefinition $sig -Name K -Namespace P4',
-      'function Clip { try { $t = Get-Clipboard -Raw -ErrorAction Stop } catch { $t = $null }; if ($t -eq $null) { $t = "" }; [Console]::Out.WriteLine("CLIP " + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([string]$t))) }',
-      "[Console]::Out.WriteLine('ready')",
-      'while ($true) {',
-      '  $l = [Console]::In.ReadLine()',
-      '  if ($l -eq $null) { break }',
-      "  if ($l -eq 'copy') {",
-      '    [P4.K]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)',
-      '    [P4.K]::keybd_event(0x43, 0, 0, [UIntPtr]::Zero)',
-      '    Start-Sleep -Milliseconds 15',
-      '    [P4.K]::keybd_event(0x43, 0, 2, [UIntPtr]::Zero)',
-      '    [P4.K]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)',
-      "    [Console]::Out.WriteLine('ok')",
-      '  }',
-      "  elseif ($l -eq 'read') { Clip }",
-      '}'
-    ].join('\r\n');
-    const file = path.join(app.getPath('userData'), 'presskeys.ps1');
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, script); } catch (e) { log('ps1 write failed', String(e)); return; }
-    try {
-      ps = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      ps.stdout.setEncoding('utf8');
-      ps.stdout.on('data', (d) => {
-        psBuf += d; let i;
-        while ((i = psBuf.indexOf('\n')) >= 0) {
-          const line = psBuf.slice(0, i).replace(/\r$/, ''); psBuf = psBuf.slice(i + 1);
-          if (line === 'ready') { psReady = true; log('keys ready'); psWait.splice(0).forEach((f) => f()); }
-          else if (line.startsWith('CLIP ')) { const f = psQueue.shift(); if (f) { let t = ''; try { t = Buffer.from(line.slice(5), 'base64').toString('utf8'); } catch {} f(t); } }
-        }
-      });
-      ps.stderr.on('data', (d) => log('ps stderr', String(d).slice(0, 300)));
-      ps.on('exit', (c) => { log('ps exit', c); ps = null; psReady = false; psQueue.splice(0).forEach((f) => f('')); });
-      ps.on('error', (e) => { log('ps error', String(e)); ps = null; psReady = false; });
-      ps.stdin.on('error', () => {});
-    } catch (e) { log('ps spawn failed', String(e)); ps = null; }
-  }
-  const keysReady = () => new Promise((res) => { if (psReady) return res(true); startKeys(); if (!ps) return res(false); psWait.push(() => res(true)); setTimeout(() => res(psReady), 5000); });
-  const psClip = () => new Promise((res) => {
-    if (!ps || !psReady) return res('');
-    let done = false; const fin = (t) => { if (!done) { done = true; res(t || ''); } };
-    psQueue.push(fin); setTimeout(() => { const i = psQueue.indexOf(fin); if (i >= 0) psQueue.splice(i, 1); fin(''); }, 1500);
-    try { ps.stdin.write('read\n'); } catch { fin(''); }
-  });
   // "Item Class: Skill Gems / Support Gems / Meta Gems" → the gem's name (uncut gems have no skill yet)
   function gemName(t) {
     const L = String(t || '').replace(/\r/g, '').split('\n').map((l) => l.trim());
@@ -78,29 +27,9 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
     const n = L.slice(1).find((l) => l && !/^Rarity:/.test(l)) || '';
     return /^uncut /i.test(n) || n.startsWith('---') ? '' : n;
   }
-  const isItem = (t) => typeof t === 'string' && /^(Item Class|Rarity):/m.test(t);
-  // Electron 45 returns the clipboard text as a promise in the main process — always await it
-  async function elRead() { try { const t = await clipboard.readText(); return typeof t === 'string' ? t : ''; } catch (e) { log('readText failed', String(e)); return ''; } }
-  function elWrite(t) { try { clipboard.writeText(typeof t === 'string' ? t : ''); return true; } catch (e) { log('writeText failed', String(e)); return false; } }
-  // read the clipboard: Electron first, PowerShell as a fallback
   async function readClip() {
-    const a = await elRead(); if (isItem(a)) return a;
-    const b = await psClip(); if (isItem(b)) { log('item via powershell clipboard'); return b; }
-    log('no item on clipboard', { electron: a.slice(0, 40), ps: (b || '').slice(0, 40) });
-    return null;
-  }
-
-  async function copyHoveredItem() {
-    const before = await elRead();
-    elWrite('');
-    if (!(await keysReady())) { log('keys not ready'); if (before) elWrite(before); return null; }
-    try { ps.stdin.write('copy\n'); } catch (e) { log('copy write failed', String(e)); return null; }
-    let text = null;
-    for (let i = 0; i < 24 && !text; i++) { await new Promise((r) => setTimeout(r, 25)); const t = await elRead(); if (isItem(t)) text = t; }
-    if (!text) text = await readClip(); // Electron saw nothing: ask Windows directly
-    if (before) setTimeout(() => elWrite(before), 200); // give the clipboard back
-    log(text ? 'copied item ok' : 'copy found no item');
-    return text;
+    try { return itemText(await clipboard.readText()); }
+    catch { return null; }
   }
 
   // ── 2. hidden trade page that sends the requests ─────────────────────────────
@@ -210,6 +139,7 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
       webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
     pcWin.setAlwaysOnTop(true, 'screen-saver');
+    pcWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     pcWin.loadFile(path.join(rendererDir, 'pricecheck.html'));
     pcWin.once('ready-to-show', () => { pcWin.show(); pcWin.focus(); });
     pcWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
@@ -302,15 +232,12 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
   async function trigger() {
     if (busy) return; busy = true;
     try {
-      // if our popup still has focus, give it back to the game first so Ctrl+C reaches PoE
-      if (pcWin && !pcWin.isDestroyed() && pcWin.isFocused()) { pcWin.hide(); await new Promise((r) => setTimeout(r, 90)); }
-      let text = null;
-      try { text = await copyHoveredItem(); } catch (e) { log('copy crashed', String(e && e.stack || e)); }
-      if (!text) { toast(process.platform === 'win32' ? 'No item under the mouse — hover an item in the game and press the price-check key' : 'Price check needs Windows'); return; }
+      const text = await readClip();
+      if (!text) { toast('Copy an English item description in PoE2 first, then check its price.'); return; }
       const gem = gemName(text);
       if (gem && getSettings().gemDirect !== false) { log('gem → poe.ninja', gem); openNinjaBuilds(gem); return; }
       showPopup(text);
-    } catch (e) { log('trigger failed', String(e && e.stack || e)); toast('Price check hit an error — details in %APPDATA%\\P4wny PoE2 Companion\\pricecheck.log'); }
+    } catch (e) { log('trigger failed', String(e && e.stack || e)); toast('Price check failed. See pricecheck.log in Application Support/PoE2 Companion Mac.'); }
     finally { busy = false; }
   }
 
@@ -321,15 +248,11 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
   ipcMain.handle('price:site', (_e, url) => openSite(String(url)));
   ipcMain.handle('price:ninjaBuilds', (_e, skill) => { if (pcWin && !pcWin.isDestroyed()) pcWin.hide(); openNinjaBuilds(skill); });
   ipcMain.handle('price:hide', () => { if (pcWin && !pcWin.isDestroyed()) pcWin.hide(); });
-  ipcMain.handle('price:text', (_e, text) => { if (isItem(String(text || ''))) { showPopup(String(text)); return true; } return false; });
+  ipcMain.handle('price:text', (_e, text) => { if (itemText(text)) { showPopup(String(text)); return true; } return false; });
   ipcMain.handle('price:clip', async () => {
-    await keysReady(); const t = await readClip();
+    const t = await readClip();
     if (t) { const g = gemName(t); if (g && getSettings().gemDirect !== false) openNinjaBuilds(g); else showPopup(t); return { ok: true }; }
-    const a = await elRead(), b = a ? '' : await psClip(), seen = (a || b || '').replace(/\s+/g, ' ').trim();
-    return { ok: false, seen: seen.slice(0, 60) };
+    return { ok: false };
   });
-
-  app.on('will-quit', () => { try { ps && ps.kill(); } catch {} });
-  setTimeout(startKeys, 3000); // warm up so the first check is instant
   return { trigger, showPopup };
 };

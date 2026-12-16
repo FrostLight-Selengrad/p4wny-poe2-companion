@@ -59,6 +59,15 @@ function pruneIconCache(max = 4000) { // keep the folder bounded (icons are a fe
 const fs = require('fs');
 const path = require('path');
 
+const mac = require('./macos');
+const smoke = process.argv.includes('--companion-smoke-test');
+if (smoke) {
+  // Smoke tests use an isolated profile, a synthetic log and no external network.
+  const profile = fs.mkdtempSync(path.join(require('os').tmpdir(), 'poe2-companion-smoke-'));
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+  setTimeout(() => app.exit(1), 30000);
+}
 const APP_VERSION = require('./package.json').version;
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = {
@@ -67,7 +76,7 @@ const DEFAULTS = {
   ninjaBase: 'https://poe.ninja/poe2/api/economy', // swap for your own proxy later
   opacity: 0.94,
   bounds: { width: 480, height: 760 },
-  hotkeys: { priceCheck: 'Control+D', timerPause: 'Control+Shift+P', timerFinish: '', timerSplit: '', timerReset: '', economy: 'Control+Shift+E', toggle: 'Control+Shift+Space', clickThrough: 'Control+Shift+X', next: 'Control+Shift+Right', prev: 'Control+Shift+Left' },
+  hotkeys: { priceCheck: 'Control+Shift+D', timerPause: 'Control+Shift+P', timerFinish: '', timerSplit: '', timerReset: '', economy: 'Control+Shift+E', toggle: 'Control+Shift+O', clickThrough: 'Control+Shift+X', next: 'Control+Shift+K', prev: 'Control+Shift+J' },
   links: {
     twitch: 'https://twitch.tv/p4wnyhof',
     youtube: 'https://youtube.com/@P4wnyhof',
@@ -234,14 +243,14 @@ function createWindow() {
     frame: false, transparent: true, resizable: true,
     alwaysOnTop: true, skipTaskbar: false, show: false,
     backgroundColor: '#00000000',
-    title: 'P4wny PoE2 Companion',
+    title: 'PoE2 Companion Mac',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   win.setAlwaysOnTop(true, 'screen-saver'); // stay above borderless-fullscreen games
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setOpacity(settings.opacity || 0.94);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (!smoke) win.show(); });
   let saveT = null; // debounce: moving fires many events
   const remember = () => {
     clearTimeout(saveT);
@@ -317,30 +326,9 @@ const LEVEL_RE = /: (.+?) \(([^)]+)\) is now level (\d+)/;
 const GEN_RE = /Generating level (\d+) area "([^"]+)"/;
 let tail = null, catchup = null, logStatus = null;
 
-function candidateLogPaths() {
-  const out = [];
-  for (const d of 'CDEFGH') {
-    for (const p of [
-      'Program Files (x86)/Steam/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'Program Files/Steam/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'SteamLibrary/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'Steam/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'Games/Steam/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'Games/SteamLibrary/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'Steam Library/steamapps/common/Path of Exile 2/logs/Client.txt',
-      'Program Files (x86)/Grinding Gear Games/Path of Exile 2/logs/Client.txt',
-      'Program Files/Grinding Gear Games/Path of Exile 2/logs/Client.txt',
-      'Grinding Gear Games/Path of Exile 2/logs/Client.txt',
-      'Games/Path of Exile 2/logs/Client.txt'
-    ]) out.push(d + ':/' + p);
-  }
-  return out;
-}
-// several PoE2 installs can exist (Steam libraries on different drives, standalone):
-// use the Client.txt the game wrote most recently
 function findLogs() {
-  return candidateLogPaths().map((p) => { try { const st = fs.statSync(p); return st.isFile() ? { p, t: st.mtimeMs } : null; } catch { return null; } })
-    .filter(Boolean).sort((a, b) => b.t - a.t);
+  if (smoke) return mac.findLogs([path.join(app.getPath('userData'), 'Client.txt')]);
+  return mac.findLogs(mac.candidateLogPaths(app.getPath('home')));
 }
 function autodetectLog() { return findLogs()[0]?.p || ''; }
 
@@ -429,16 +417,15 @@ async function ninjaGet(rel) {
 
 // ── IPC ───────────────────────────────────────────────────────────────────
 // ── update check: latest GitHub release vs. this version (startup + every 6 h) ──
-const REPO = 'P4wnyhof/p4wny-poe2-companion';
+const { repo: REPO, newer } = mac;
 let update = null;
-const verNum = (v) => String(v || '').replace(/^v/i, '').split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
-const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return false; };
 async function checkUpdate(manual) {
   try {
-    const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'P4wny-PoE2-Companion/' + APP_VERSION } });
+    const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'P4wny-PoE2-Companion/' + APP_VERSION } });
     if (!r.ok) throw new Error('GitHub HTTP ' + r.status);
-    const d = await r.json();
-    const asset = (d.assets || []).find((a) => /win64\.zip$/i.test(a.name)) || (d.assets || [])[0];
+    const match = mac.macRelease(await r.json());
+    if (!match) return { ok: true, update: null, current: APP_VERSION };
+    const { r: d, asset } = match;
     const info = { version: String(d.tag_name || '').replace(/^v/i, ''), name: d.name || d.tag_name, notes: String(d.body || '').slice(0, 4000), page: d.html_url, download: asset ? asset.browser_download_url : d.html_url, size: asset ? asset.size : 0, current: APP_VERSION };
     update = newer(info.version, APP_VERSION) ? info : null;
     if (win && !win.isDestroyed()) win.webContents.send('update', update ? { ...update, skipped: settings.skipVersion === update.version && !manual } : null);
@@ -449,7 +436,7 @@ async function checkUpdate(manual) {
 ipcMain.handle('update:check', () => checkUpdate(true));
 ipcMain.handle('update:get', () => (update ? { ...update, skipped: settings.skipVersion === update.version } : null));
 ipcMain.handle('update:download', () => { if (update) shell.openExternal(update.download); });
-ipcMain.handle('update:page', () => shell.openExternal(update ? update.page : `https://github.com/${REPO}/releases/latest`));
+ipcMain.handle('update:page', () => shell.openExternal(update ? update.page : `https://github.com/${REPO}/releases`));
 ipcMain.handle('update:skip', (_e, v) => { settings.skipVersion = String(v || ''); saveSettings(); });
 app.whenReady().then(() => { setTimeout(() => checkUpdate(false), 8000); setInterval(() => checkUpdate(false), 6 * 3600e3); });
 
@@ -559,17 +546,33 @@ function stopHotZone() { if (hotTimer) clearInterval(hotTimer); hotTimer = null;
 // ── lifecycle ─────────────────────────────────────────────────────────────
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+  app.on('activate', () => { if (win && !win.isDestroyed() && !smoke) { win.show(); win.focus(); } });
   app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
   app.whenReady().then(() => {
     protocol.handle('p4icon', serveIcon);
     protocol.handle('p4data', serveData);
     pruneIconCache();
+    if (smoke) {
+      require('electron').session.defaultSession.webRequest.onBeforeRequest(
+        { urls: ['https://*/*', 'http://*/*'] }, (_request, done) => done({ cancel: true }));
+      fs.writeFileSync(path.join(app.getPath('userData'), 'Client.txt'),
+        '2026/01/01 10:00:00 Generating level 4 area "G1_1"\n2026/01/01 10:00:01 You have entered Test Beach.\n');
+    }
     settings = loadSettings();
     priceCheck = require('./pricecheck.js')({ app, getSettings: () => settings, saveSettings, preload: path.join(__dirname, 'preload.js'), rendererDir: path.join(__dirname, 'renderer'),
       toast: (m) => win && !win.isDestroyed() && win.webContents.send('toast', m) });
     createWindow();
-    buildTray();
-    const fails = registerHotkeys();
+    if (!smoke) buildTray();
+    const fails = smoke ? [] : registerHotkeys();
+    if (smoke) {
+      win.webContents.on('preload-error', () => app.exit(1));
+      win.webContents.on('did-fail-load', () => app.exit(1));
+      ipcMain.once('smoke:ready', (event) => {
+        if (event.sender !== win.webContents || !logStatus?.ok || catchup?.area?.id !== 'G1_1' || catchup?.zone?.zone !== 'Test Beach') return app.exit(1);
+        console.log('COMPANION_SMOKE_OK', process.arch, APP_VERSION);
+        app.exit(0);
+      });
+    }
     win.webContents.once('did-finish-load', () => {
       if (fails.length) win.webContents.send('toast', 'Hotkey taken by another app: ' + fails.join(', '));
       const logs = findLogs(), saved = logs.find((l) => l.p.toLowerCase() === (settings.logPath || '').replace(/\\/g, '/').toLowerCase());

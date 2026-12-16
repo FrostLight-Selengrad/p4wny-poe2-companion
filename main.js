@@ -2,6 +2,8 @@
 // Overlay window, global hotkeys, tray, settings, Client.txt tailing, poe.ninja fetching.
 const { app, BrowserWindow, globalShortcut, ipcMain, dialog, shell, clipboard, Tray, Menu, nativeImage, screen, protocol, net } = require('electron');
 const crypto = require('crypto');
+const { windowOptions, installPanel, toggleOverlays } = require('./overlay');
+let trackerPanel;
 
 // ── icon cache: p4icon://i/?u=<image url> ──────────────────────────────────
 // Each picture is downloaded once, saved under <userData>/icon-cache and served from disk forever after.
@@ -75,6 +77,7 @@ const DEFAULTS = {
   league: '',
   ninjaBase: 'https://poe.ninja/poe2/api/economy', // swap for your own proxy later
   opacity: 0.94,
+  keepGameCursor: process.platform === 'darwin',
   bounds: { width: 480, height: 760 },
   hotkeys: { priceCheck: 'Control+Shift+D', timerPause: 'Control+Shift+P', timerFinish: '', timerSplit: '', timerReset: '', economy: 'Control+Shift+E', toggle: 'Control+Shift+O', clickThrough: 'Control+Shift+X', next: 'Control+Shift+K', prev: 'Control+Shift+J' },
   links: {
@@ -142,6 +145,7 @@ function clampToScreen(x, y, w, h) {
 }
 function setCollapsed(on, kind) {
   if (!win || win.isDestroyed() || on === collapsed) return;
+  trackerPanel.cancel();
   if (on) collapseKind = MINI[kind] ? kind : 'orb';
   dragEnd();
   if (on) {
@@ -151,7 +155,6 @@ function setCollapsed(on, kind) {
     // pinned orb → its fixed spot; otherwise → the overlay's top-left corner
     const target = settings.orbPin || { x: settings.bounds.x, y: settings.bounds.y };
     const p = clampToScreen(target.x, target.y, mini().w, mini().h);
-    win.setResizable(false);
     win.setMinimumSize(mini().w, mini().h); win.setMaximumSize(mini().w, mini().h); // the collapsed form can never grow
     win.setBounds(ORB_BOUNDS(p.x, p.y));
     win.setOpacity(1);
@@ -160,7 +163,7 @@ function setCollapsed(on, kind) {
     const n = settings.bounds || DEFAULTS.bounds;
     // the overlay opens with its top-left corner where the orb is
     const [bx, by] = win.getPosition(), p = clampToScreen(bx, by, n.width, n.height);
-    win.setMaximumSize(10000, 10000); win.setMinimumSize(320, 220); win.setResizable(true);
+    win.setMaximumSize(10000, 10000); win.setMinimumSize(320, 220);
     win.setBounds({ x: p.x, y: p.y, width: n.width, height: n.height });
     win.setOpacity(settings.opacity || 0.94);
   }
@@ -178,7 +181,7 @@ function orbMenu() {
     { label: 'Open overlay', click: () => setCollapsed(false) },
     { label: settings.orbPin ? 'Unpin orb (allow moving)' : '📌 Pin orb here', click: () => setOrbPinned(!settings.orbPin) },
     { type: 'separator' },
-    { label: 'Hide  (' + settings.hotkeys.toggle + ')', click: () => win.hide() },
+    { label: 'Hide  (' + settings.hotkeys.toggle + ')', click: hideOverlays },
     { label: 'Quit', click: () => app.quit() }
   ]).popup({ window: win });
 }
@@ -240,17 +243,15 @@ function createWindow() {
   win = new BrowserWindow({
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: 320, minHeight: 220,
-    frame: false, transparent: true, resizable: true,
-    alwaysOnTop: true, skipTaskbar: false, show: false,
+    ...windowOptions, transparent: true, skipTaskbar: false,
     backgroundColor: '#00000000',
     title: 'PoE2 Companion Mac',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  win.setAlwaysOnTop(true, 'screen-saver'); // stay above borderless-fullscreen games
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  trackerPanel = installPanel(win, screen, { isLocked: () => collapsed, keepGameCursor: settings.keepGameCursor });
   win.setOpacity(settings.opacity || 0.94);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.once('ready-to-show', () => { if (!smoke) win.show(); });
+  win.once('ready-to-show', () => { if (!smoke) win.showInactive(); });
   let saveT = null; // debounce: moving fires many events
   const remember = () => {
     clearTimeout(saveT);
@@ -260,23 +261,27 @@ function createWindow() {
       saveSettings();
     }, 400);
   };
-  win.on('moved', remember); win.on('resized', remember);
+  win.on('moved', remember); win.on('resize', remember);
   win.on('resize', () => { if (collapsed) { const b = win.getBounds(); if (b.width !== mini().w || b.height !== mini().h) win.setBounds(ORB_BOUNDS(b.x, b.y)); } });
   win.webContents.once('did-finish-load', () => { if (settings.collapsed) setCollapsed(true, settings.collapseKind); sendOrbState(); });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
 
+function hideOverlays() {
+  dragEnd();
+  priceCheck?.dismiss();
+  win.hide();
+}
 function toggleWindow() {
-  if (!win) return;
-  if (win.isVisible()) win.hide(); else { win.showInactive(); win.setAlwaysOnTop(true, 'screen-saver'); }
+  if (!win || win.isDestroyed()) return;
+  toggleOverlays(win, priceCheck, dragEnd);
 }
 function setClickThrough(on) {
-  if (on && collapsed) return; // the icon must always stay grabbable
+  dragEnd();
   clickThrough = on;
-  win.setIgnoreMouseEvents(on, { forward: true });
-  if (on) startHotZone(); else stopHotZone();
-  win.webContents.send('clickthrough', on);
-  buildTray();
+  trackerPanel.passThrough(on);
+  priceCheck?.passThrough(on);
+  if (tray) buildTray();
 }
 
 // ── hotkeys & tray ────────────────────────────────────────────────────────
@@ -296,6 +301,11 @@ function registerHotkeys() {
   reg(h.prev, () => win.webContents.send('route-step', -1));
   return fails;
 }
+function applyCursorMode() {
+  trackerPanel.setGameCursor(settings.keepGameCursor);
+  priceCheck?.setGameCursor(settings.keepGameCursor);
+  if (tray) buildTray();
+}
 function trayIcon() {
   // 16x16 gold diamond, generated so the app ships without binary assets
   const size = 16, buf = Buffer.alloc(size * size * 4);
@@ -312,6 +322,12 @@ function buildTray() {
     { label: collapsed ? 'Expand overlay' : 'Collapse to orb', click: () => setCollapsed(!collapsed) },
     { label: 'Pin orb in place', type: 'checkbox', checked: !!settings.orbPin, enabled: collapsed || !!settings.orbPin, click: () => setOrbPinned(!settings.orbPin) },
     { label: 'Economy tracker  (' + settings.hotkeys.economy + ')', click: openEconomy },
+    { label: 'Preview price check (offline)', click: () => priceCheck.preview() },
+    { label: 'Keep game cursor', type: 'checkbox', checked: !!settings.keepGameCursor, click: (item) => {
+      settings.keepGameCursor = item.checked;
+      saveSettings();
+      applyCursorMode();
+    } },
     { label: 'Click-through', type: 'checkbox', checked: clickThrough, click: () => setClickThrough(!clickThrough) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() }
@@ -397,6 +413,7 @@ function prune(map, max = 40, maxAge = 2 * 60 * 60 * 1000) {
 }
 const NINJA_TTL = 10 * 60 * 1000;
 async function ninjaGet(rel) {
+  if (smoke) return { ok: false };
   const url = settings.ninjaBase.replace(/\/$/, '') + rel;
   const hit = ninjaCache.get(url);
   if (hit && Date.now() - hit.at < NINJA_TTL) return { ok: true, data: hit.data, cached: true, at: hit.at };
@@ -445,6 +462,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
   settings = { ...settings, ...patch };
   saveSettings();
   if (patch.opacity) win.setOpacity(patch.opacity);
+  if (typeof patch.keepGameCursor === 'boolean') applyCursorMode();
   if (patch.hotkeys) { const fails = registerHotkeys(); buildTray(); return { fails }; }
   return {};
 });
@@ -489,6 +507,7 @@ ipcMain.handle('ninja:get', (_e, rel) => ninjaGet(rel));
 // creator hub: fetch text from a small allow-list of hosts (YouTube feed, your builds feed)
 const webCache = new Map();
 ipcMain.handle('web:get', async (_e, url, ttlMs = 10 * 60 * 1000) => {
+  if (smoke) return { ok: false };
   let u; try { u = new URL(url); } catch { return { ok: false, error: 'bad url' }; }
   const allowed = ['www.youtube.com'];
   try { if (settings.creator.buildsFeed) allowed.push(new URL(settings.creator.buildsFeed).host); } catch {}
@@ -513,7 +532,7 @@ ipcMain.handle('data:get', (_e, name) => {
 ipcMain.handle('data:folder', () => { const d = path.join(app.getPath('userData'), 'data'); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); return d; });
 ipcMain.handle('clip:write', (_e, text) => { clipboard.writeText(String(text)); return true; });
 ipcMain.handle('open', (_e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
-ipcMain.handle('win:hide', () => win.hide());
+ipcMain.handle('win:hide', hideOverlays);
 ipcMain.handle('win:economy', () => openEconomy());
 // which hotkeys are really active (false = another program has that key)
 ipcMain.handle('hotkeys:status', () => Object.fromEntries(Object.entries(settings.hotkeys).filter(([, a]) => a).map(([k, a]) => { try { return [k, globalShortcut.isRegistered(a)]; } catch { return [k, false]; } })));
@@ -527,27 +546,11 @@ ipcMain.handle('orb:pin', (_e, on) => setOrbPinned(!!on));
 ipcMain.handle('win:pin', (e, on) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.setAlwaysOnTop(!!on, on ? 'screen-saver' : undefined); return !!on; });
 ipcMain.handle('win:quit', () => app.quit());
 ipcMain.handle('win:clickthrough', (_e, on) => setClickThrough(!!on));
-// While click-through is on, the header buttons stay clickable: we poll the cursor and
-// switch mouse input back on only while it's over that area (reported by the renderer).
-let hotRect = null, hotTimer = null, hotOn = false;
-ipcMain.on('win:hot-rect', (_e, r) => { hotRect = r; });
-function startHotZone() {
-  stopHotZone();
-  hotTimer = setInterval(() => {
-    if (!clickThrough || !win || win.isDestroyed() || !win.isVisible() || !hotRect) return;
-    const p = screen.getCursorScreenPoint(), b = win.getContentBounds();
-    const x = p.x - b.x, y = p.y - b.y;
-    const over = x >= hotRect.x && x <= hotRect.x + hotRect.w && y >= hotRect.y && y <= hotRect.y + hotRect.h;
-    if (over !== hotOn) { hotOn = over; win.setIgnoreMouseEvents(!over, { forward: true }); }
-  }, 120);
-}
-function stopHotZone() { if (hotTimer) clearInterval(hotTimer); hotTimer = null; hotOn = false; }
-
 // ── lifecycle ─────────────────────────────────────────────────────────────
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('activate', () => { if (win && !win.isDestroyed() && !smoke) { win.show(); win.focus(); } });
-  app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+  app.on('activate', () => { if (win && !win.isDestroyed() && !smoke) { win.showInactive(); } });
+  app.on('second-instance', () => { if (win) { win.showInactive(); } });
   app.whenReady().then(() => {
     protocol.handle('p4icon', serveIcon);
     protocol.handle('p4data', serveData);
@@ -586,6 +589,6 @@ else {
       win.webContents.send('log-status', logStatus);
     });
   });
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopTail(); stopHotZone(); dragEnd(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopTail(); dragEnd(); });
   app.on('window-all-closed', () => app.quit());
 }

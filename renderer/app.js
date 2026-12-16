@@ -564,6 +564,7 @@ const Prices = {
   ready: false, rows: [], unit: '', unit2: '', rate2: 0, alt: store.get('palt', false), view: 'list', picks: [], cur: new Map(),
   async ensure() { if (this.ready) return; this.ready = true; await this.init(); },
   async init() {
+    $('#pcSample').onclick = () => window.api.pricePreview();
     const pk = () => { $('#pcKey').textContent = (S.hotkeys?.priceCheck || 'not set').replace(/Control/g, 'Ctrl'); };
     pk(); this.pk = pk;
     $('#pcClip').onclick = async () => {
@@ -800,6 +801,10 @@ async function initSettings() {
   $('#ver').textContent = 'v' + S.version;
   $('#logPath').value = S.logPath || '';
   $('#opacity').value = S.opacity || 0.94;
+  const cursor = $('#keepGameCursor');
+  cursor.checked = !!S.keepGameCursor;
+  cursor.onchange = () => window.api.setSettings({ keepGameCursor: cursor.checked });
+  window.api.onCursorMode(on => { cursor.checked = on; });
   $('#ninjaBase').value = S.ninjaBase || '';
   $('#lnTwitch').value = S.links?.twitch || ''; $('#lnYoutube').value = S.links?.youtube || ''; $('#lnSupport').value = S.links?.support || ''; $('#lnBuilds').value = S.links?.builds || ''; $('#buildsFeed').value = S.creator?.buildsFeed || '';
   Hotkeys.init();
@@ -879,7 +884,7 @@ const Update = {
     const b = $('#btnUpd');
     if (!u || u.skipped) { b.classList.add('hidden'); return; }
     b.textContent = '⬆ ' + u.version; b.title = `Version ${u.version} is available (you have ${u.current}) — click for details`;
-    b.classList.remove('hidden'); sendHotRect(); // keep it clickable in click-through mode
+    b.classList.remove('hidden');
     if (!this.told) { this.told = true; toast(`Update ${u.version} available — click ⬆ at the top`, 5000); }
   },
   open() {
@@ -898,12 +903,6 @@ function showLog(st) {
   if (st?.ok && st.path) $('#logPath').value = st.path;
 }
 let ct = false;
-// Hot zone: tell the main process where the header buttons are, so they stay clickable in click-through mode.
-function sendHotRect() {
-  const r = $('#bar .ctrl').getBoundingClientRect(), pad = 6;
-  window.api.setHotRect({ x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 });
-}
-window.addEventListener('resize', sendHotRect);
 $('#btnCT').onclick = () => window.api.setClickThrough(!ct);
 $('#btnHide').onclick = () => window.api.hide();
 // timer view when a run is going (running or paused) from any tab, or when collapsing from the timer tab
@@ -975,7 +974,7 @@ $('#btnQuit').onclick = () => window.api.quit();
   window.api.onLevel((d) => { Xp.onLevel(d); Timer.onEvent({ lvlName: d.name, level: d.level, time: null }); });
   window.api.onLogStatus(showLog);
   window.api.onRouteStep((d) => Campaign.step(d));
-  window.api.onClickThrough((on) => { ct = on; sendHotRect(); $('#btnCT').classList.toggle('on', on); document.body.classList.toggle('ct', on); toast(on ? 'Click-through ON — click ⇱ again or press Ctrl+Shift+X to turn off' : 'Click-through OFF'); });
+  window.api.onClickThrough((on) => { ct = on; $('#btnCT').classList.toggle('on', on); document.body.classList.toggle('ct', on); toast(on ? 'Click-through ON — use the tray menu or the shortcut to turn off' : 'Click-through OFF'); });
   window.api.onToast((m) => toast(m, 4000));
   Update.init();
   window.api.smokeReady?.();

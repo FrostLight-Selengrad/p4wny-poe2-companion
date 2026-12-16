@@ -6,7 +6,9 @@ version=$(node -p "require('./package.json').version")
 runtime=$(node -p "require('./package.json').devDependencies.electron")
 checksum=d080c3b05a01bd16137f2c12ab9ebf083c577757fe846844ba325bafa8e8bdf4
 archive="electron-v$runtime-darwin-arm64.zip"
-mkdir -p .cache dist
+out=dist
+if [[ ${1:-} == --candidate ]]; then out="dist/candidate-$version"; fi
+mkdir -p .cache "$out"
 if [[ ! -f ".cache/$archive" ]]; then
   curl -fsSL --retry 3 "https://github.com/electron/electron/releases/download/v$runtime/$archive" -o ".cache/$archive.part"
   mv ".cache/$archive.part" ".cache/$archive"
@@ -20,7 +22,7 @@ mv "$tmp/Electron.app" "$app"
 res="$app/Contents/Resources"
 rm "$res/default_app.asar"
 mkdir "$res/app"
-cp -R main.js macos.js pricecheck.js preload.js package.json renderer data LICENSE THIRD_PARTY_NOTICES.txt "$res/app/"
+cp -R main.js macos.js overlay.js pricecheck.js preload.js package.json renderer data LICENSE THIRD_PARTY_NOTICES.txt "$res/app/"
 cp "$tmp/LICENSE" "$res/Electron-LICENSE.txt"
 cp "$tmp/LICENSES.chromium.html" "$res/"
 find "$res/app" -name .DS_Store -delete
@@ -44,7 +46,7 @@ codesign --verify --deep --strict --verbose "$app"
 [[ "$(lipo -archs "$app/Contents/MacOS/Electron")" == arm64 ]]
 zip="PoE2-Companion-v$version-macos-arm64.zip"
 ditto -c -k --keepParent --norsrc "$app" "$tmp/$zip"
-rm -rf 'dist/PoE2 Companion Mac.app'
-mv "$app" dist/
-mv "$tmp/$zip" dist/
-(cd dist && shasum -a 256 "$zip" > "$zip.sha256" && cat "$zip.sha256")
+rm -rf "$out/PoE2 Companion Mac.app"
+mv "$app" "$out/"
+mv "$tmp/$zip" "$out/"
+(cd "$out" && shasum -a 256 "$zip" > "$zip.sha256" && cat "$zip.sha256")

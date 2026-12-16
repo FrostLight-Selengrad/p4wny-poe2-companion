@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' p4icon: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Price check</title>
 <link rel="stylesheet" href="pricecheck.css">
+<link rel="stylesheet" href="overlay.css">
 </head>
 <body>
   <header id="head">
@@ -26,7 +27,7 @@
     </section>
     <section id="res" class="card">
       <div class="row between"><b>Cheapest listings</b><span id="total" class="muted small"></span></div>
-      <div id="status" class="muted small">Hover an item in the game and press the price-check key.</div>
+      <div id="status" class="muted small">Copy the item in English, then press the price-check key.</div>
       <div id="list"></div>
     </section>
     <section id="flt" class="card">
@@ -37,8 +38,10 @@
       <div class="row"><button id="go" class="primary">🔎 Search</button><button id="site" disabled>Open on trade site in your browser ↗</button></div>
     </section>
   </main>
-  <footer class="muted small">Prices: official PoE2 trade site · poe.ninja · Esc to close</footer>
+  <footer class="muted small"><span id="source">PoE2 trade · poe.ninja</span><span id="hideHint"></span></footer>
   <script src="itemparse.js"></script>
+  <script src="price-sample.js"></script>
   <script src="pricecheck.js"></script>
+<script src="overlay.js"></script>
 </body>
 </html>

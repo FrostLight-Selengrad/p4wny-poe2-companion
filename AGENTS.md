@@ -1,52 +1,47 @@
-# Поддержка PoE2 Companion Mac
+# Maintaining PoE2 Companion Mac
 
-Рабочий репозиторий — [FrostLight-Selengrad/p4wny-poe2-companion](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion), ветка `main`. Оригинал — [P4wnyhof/p4wny-poe2-companion](https://github.com/P4wnyhof/p4wny-poe2-companion). Исходная ревизия `0f1a58dc139063d76e5f0ec773222db8846e770d`. Публикуй изменения только в форк. Сохраняй благодарность автору, ссылку, MIT и THIRD_PARTY_NOTICES.txt. Проект бесплатный и некоммерческий.
+Work in [FrostLight-Selengrad/p4wny-poe2-companion](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion) on `main`. The [original project by P4wnyhof](https://github.com/P4wnyhof/p4wny-poe2-companion) was imported at `0f1a58dc139063d76e5f0ec773222db8846e770d`. Publish only to the fork. Preserve the author credit, original project link, MIT license, and THIRD_PARTY_NOTICES.txt. The Mac adaptation is free and non-commercial. Write public documentation and release notes in English.
 
-## Начало работы
+## Start a session
 
-1. Проверь `git status -sb`, `git remote -v` и текущий SHA. Убедись, что origin указывает на форк. Сохрани незакоммиченные правки владельца.
-2. Проверь последнюю сборку в [Actions](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/workflows/macos.yml) и [Releases](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/releases). Сверь тег с package.json и хеш коммита с веткой.
-3. Для обычной доработки запусти `npm test`. Для интерактивного запуска нужны Node 24, `npm ci` и `npm start`. Сборка ZIP работает и без node_modules.
+1. Check `git status -sb`, `git remote -v`, and `git rev-parse HEAD`. Check that origin is the fork and preserve any uncommitted work.
+2. Compare package.json with the latest tag, the release commit, and the branch tip. Review [Actions](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/workflows/macos.yml), [Releases](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/releases), and the open checks in [the test matrix](docs/TESTING.md).
+3. Run `npm test`. For an interactive development session use Node.js 24, `npm ci`, and `npm start`. Packaging also works without node_modules.
 
-## Где менять код
+## Code map
 
-- macos.js отвечает за поиск журналов, фильтр скопированных предметов и выбор обновлений форка.
-- main.js управляет окнами, чтением журнала, горячими клавишами, IPC и проверкой запуска. preload.js открывает узкий интерфейс для renderer.
-- pricecheck.js и renderer/itemparse.js отвечают за разбор предметов и цены. Используй явное копирование предмета игроком. Не выводи содержимое буфера в логи.
-- renderer/ содержит интерфейс, data/ содержит маршрут, фильтры и справочные данные. Личные настройки, игровые логи, cookies, ключи и локальные пути пользователей в Git не добавляй.
+- `macos.js` discovers log files, filters explicitly copied items, and selects eligible Mac updates from the fork.
+- `main.js` manages windows, shortcuts, settings, log tailing, IPC, and the launch check. `preload.js` exposes the renderer API.
+- `overlay.js` manages panel focus, click-through, and resizing. `renderer/overlay.js` and `renderer/overlay.css` share the resize controls between the tracker and price panel. Verify both windows after a change.
+- `pricecheck.js` and `renderer/itemparse.js` handle price checks and item parsing. Keep copying manual. Never log clipboard contents. Use `renderer/price-sample.js` for offline checks.
+- `renderer/` contains the UI. `data/` contains the route, filters, and reference data. Keep personal settings, logs, cookies, secrets, and private paths out of Git.
 
-## Проверка на Mac
+## Build and test on Mac
 
-1. Запусти `npm test && npm run build:mac && npm run smoke:mac`. Нужны Apple Silicon и графическая сессия macOS. При смене Electron синхронизируй обе декларации зависимостей и контрольную сумму в scripts/build-mac.sh с официальным архивом Electron. Проверка запуска распаковывает готовый ZIP и ждёт COMPANION_SMOKE_OK от приложения с временным профилем.
-2. Если в ограниченной среде виден SIGABRT в _RegisterApplication, проверь ту же сборку в обычной графической сессии или на macOS runner. Отдельно проверяй ошибки загрузки preload, renderer и контрольную сумму. Сама по себе подпись не доказывает запуск.
-3. После запуска игры сверь выбранный Client.txt в Settings с активной установкой. Для общей Steam-библиотеки это `/Users/Shared/SteamLibrary/steamapps/common/Path of Exile 2/Cache/Logs/Client.txt`. При двух клиентах проверь дату изменения. Вторая учётная запись macOS хранит собственные настройки.
-4. Проверь переключение областей, XP, паузу таймера, клики сквозь окно и комбинации из README. Скопируй английское описание предмета, нажми Control+Shift+D и проверь фильтры, цену и ссылку на поиск. Проверь пустой буфер, отсутствие сети, повторный запуск и сохранение настроек. При проблемах с фокусом сравни оконный и полноэкранный режимы.
-5. Для отчёта запиши версию macOS, архитектуру, версию игры и приложения, шаги, ожидаемый и фактический результат. Отдельно отмечай, какие проверки были автоматическими и что проверялось в живой игре.
+1. Use an Apple Silicon Mac with a graphical session. Run `npm test && npm run build:mac && npm run smoke:mac`. To keep an earlier build, add `-- --candidate` to each of the two Mac commands. Output goes to `dist/candidate-<version>/`. Quit the previous app from the diamond menu before launching the new one. Hiding it leaves the single-instance lock in place.
+2. When changing Electron, update both dependency declarations and the official runtime digest in `scripts/build-mac.sh`. Keep the script’s source list in sync with all required modules. The smoke check extracts the ZIP and expects `COMPANION_SMOKE_OK` from a temporary profile with a synthetic log.
+3. If a restricted terminal aborts with SIGABRT in `_RegisterApplication`, try a normal desktop session or a macOS runner. Record each result separately. Check preload and renderer errors, ZIP digest, architecture, signature, and actual launch.
+4. Verify the active Client.txt in Settings. A shared Steam installation typically uses `/Users/Shared/SteamLibrary/steamapps/common/Path of Exile 2/Cache/Logs/Client.txt`. With multiple installations, compare modification dates. Each macOS account has separate settings.
+5. Check zone updates, XP, timer pause, click-through, shortcut registration, and actual shortcut handling in game. Compare fullscreen and windowed fullscreen when focus is affected. Follow the [cursor and stash checks](docs/TESTING.md).
+6. Start with **Prices → Offline preview**. For a live check, review the [trade endpoint limitations](README.md#data-and-limitations) first. A player copies an English item description manually and presses Control + Shift + D. Check league, modifiers, price, trade link, empty clipboard, offline errors, restart, and saved preferences.
+7. Record macOS version, CPU architecture, game and app versions, steps, expected behaviour, and observed results. Keep automated results separate from desktop tests and player feedback. Update docs/TESTING.md for each release.
 
-## Обновление оригинала
+## Sync upstream
 
-Если upstream отсутствует, выполни `git remote add upstream https://github.com/P4wnyhof/p4wny-poe2-companion.git`. Затем `git fetch upstream main` и `git log --oneline HEAD..upstream/main`. Переноси нужные изменения в отдельной ветке. При конфликтах сохрани поиск Cache/Logs, ручное копирование, ссылки на релизы форка, тесты и атрибуцию. Не подменяй Mac-клиент версией для Windows.
+If missing, add the upstream remote with `git remote add upstream https://github.com/P4wnyhof/p4wny-poe2-companion.git`. Run `git fetch upstream main` and `git log --oneline HEAD..upstream/main`. Port changes on a separate branch. Preserve Mac log discovery, manual copy, overlay focus behaviour, the fork’s update URLs, tests, and credit. Keep Windows-specific behaviour out of the Mac client.
 
-## Выпуск беты
+## Publish a beta
 
-1. Для проверки без выпуска запусти macOS Apple Silicon → Run workflow с выключенным publish. В форке Actions могут потребовать включения владельцем. Не запрашивай пароль или токен в чате.
-2. Перед выпуском обнови RELEASE.md, README и версию через `npm version 0.12.1-beta.2 --no-git-tag-version` (пример следующего номера). Проверь package-lock.json и `git diff --check`. Сначала выполни тесты.
-3. При согласованном выпуске отправь изменения в main форка. Изменение package.json или самого workflow запускает сборку с публикацией нового beta-тега. Для ручного выпуска выбери main и включи publish. Для уже опубликованной версии используй новый номер. Не перезаписывай старые файлы.
-4. Если для работы используешь подключение GitHub, сверяй текущий SHA ветки, создавай дерево на его основе, коммит с родителем и обновляй ref без force. Если нет разрешения на workflow, передай владельцу именно проверенный YAML для добавления через GitHub. Личный токен в репозиторий не добавляй.
-5. Сверь результат verify и prerelease, наличие ZIP и .sha256 и скачанный архив через `shasum -a 256 -c имя.zip.sha256`. Только после этого сообщай ссылку на опубликованную сборку. Бета использует локальную подпись ad hoc без нотариального заверения Apple. Системную защиту не отключай.
+1. For a verification-only build use **macOS Apple Silicon → Run workflow** with publish disabled. The fork owner may need to enable Actions. Never ask for a password or access token in chat.
+2. For a new release, use `npm version <next-version> --no-git-tag-version` with an unused version. Check package-lock.json and update README.md, CHANGELOG.md, RELEASE.md, and docs/TESTING.md. Run tests and `git diff --check`.
+3. For an authorized release, push to main in the fork. Changes to package.json or the Mac workflow trigger the build and prerelease jobs. To publish manually, select main and enable publish. Never replace an existing release or its files.
+4. With the GitHub connector, verify the current branch SHA, build the tree from its base, commit with the right parent, and update the branch without force. If workflow permissions are unavailable, provide the checked YAML for the owner to install through GitHub. Never commit a personal access token.
+5. Check the [Node workflow](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/workflows/test.yml) and the Mac verify and prerelease jobs. Confirm the tag points to the intended source commit. Verify the uploaded ZIP and its matching checksum by downloading both and running `shasum -a 256 -c <archive>.zip.sha256`. Compare the GitHub asset digest. Check the extracted app with `codesign --verify --deep --strict --verbose "PoE2 Companion Mac.app"`. Report any remaining runner limitations. Leave system security enabled. The beta is ad hoc signed without Apple notarization.
 
-## Зафиксированные проверки
+## Reproducing a tested bundle when a Mac runner is unavailable
 
-- [Матрица проверок](docs/TESTING.md) содержит результаты ручного запуска и список непроверенных функций. Обновляй её при смене версии. В отчётах различай регистрацию сочетания и работу клавиши при активной игре.
-- [Companion unit tests](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/workflows/test.yml) проверяет синтаксис и тесты Node на Linux при изменении JS, данных и зависимостей. Для этого не требуется скачивать Electron.
-- Если очередь GitHub на Mac занята, проверь `dist/PoE2 Companion Mac.app` в обычной графической сессии, затем дождись результата проверки ZIP в Actions. Долгое состояние queued не означает ошибку приложения.
+If the Mac queue stalls, check the exact app on the desktop and monitor Actions. A queued job alone does not establish failure. Use the normal Mac workflow whenever possible.
 
-## Первая опубликованная бета
+[Beta.1](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/releases/tag/v0.12.1-beta.1) corresponds to `708791e`. Its published ZIP SHA-256 is `6f29571972c70a9abc82e75d25638ad2865a0fa04aa22adb48c6ac6ddcdf0226`. A [separate packaging run](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/runs/49855354357) reproduced the desktop-tested application on Linux. The [release branch](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/tree/release/mac-0.12.1-beta.1/packaging) contains the reproduction script and metadata specific to that build.
 
-[Релиз v0.12.1-beta.1](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/releases/tag/v0.12.1-beta.1) относится к исходникам `708791e`. SHA-256 опубликованного ZIP — `6f29571972c70a9abc82e75d25638ad2865a0fa04aa22adb48c6ac6ddcdf0226`. Для установки выбирай ZIP из Assets, а для правок — main.
-
-Пока GitHub ожидал свободный Mac, готовую локальную сборку проверили в графической сессии macOS 27.3. [Отдельное задание](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/runs/49855354357) перепаковало это же приложение на Linux. [Ветка выпуска](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/tree/release/mac-0.12.1-beta.1/packaging) содержит только относящиеся к этой версии данные подписи и инструкцию по упаковке. Ветка служит для воспроизведения первой беты. Для следующих версий используй основной процесс.
-
-При повторной упаковке сверь содержимое, режимы доступа и цели символьных ссылок для всех объектов двух распакованных .app. Запусти `codesign --verify --deep --strict --verbose "dist/PoE2 Companion Mac.app"`. Сжатие ZIP может отличаться. В первой бете совпали все 684 объекта, а контрольная сумма итогового ZIP совпала с опубликованным .sha256 и полем digest у GitHub. Не переноси данные подписи между разными сборками.
-
-Следующий сеанс начинай с проверок Pending из [docs/TESTING.md](docs/TESTING.md). В первую очередь проверь видимость оверлея и переключение зон в запущенной PoE2, затем цену скопированного предмета. Убедись, что выбранная лига и язык совпадают. При переключении пользователя macOS проверь путь к Client.txt заново.
+For a new version, capture fresh metadata from its signed Mac bundle. Pin the source commit, Electron runtime digest, metadata digest, and archive identity. Never transfer signature bytes from another build. Compare every uncompressed file, mode, and symlink target with the tested app. Compression may change the ZIP digest. Publish the digest for the actual uploaded ZIP and verify the extracted app on macOS. All 684 entries matched for beta.1.

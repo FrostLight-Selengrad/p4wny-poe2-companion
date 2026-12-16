@@ -4,6 +4,7 @@
 // exactly like the trade website in a browser, and a login there gives account rate limits.
 const { BrowserWindow, ipcMain, clipboard, screen, shell, Menu } = require('electron');
 const { itemText } = require('./macos');
+const { installPanel, windowOptions } = require('./overlay');
 const path = require('path');
 const fs = require('fs');
 
@@ -121,33 +122,69 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
   }
 
   // ── 3. popup window ──────────────────────────────────────────────────────────
-  let pcWin = null, pending = null;
-  function showPopup(text) {
+  let pcWin = null, pending = null, panel = null;
+  let ready = false, subscribed = false, through = false, sampleMode = false;
+  function dismiss() {
+    pending = null;
+    if (pcWin && !pcWin.isDestroyed() && pcWin.isVisible()) pcWin.hide();
+  }
+  function passThrough(on) {
+    through = on;
+    panel?.passThrough(on);
+  }
+  function showPopup(text, sample = false) {
+    // Separate renderer lifetimes keep demo data and async market responses apart.
+    if (pcWin && sample !== sampleMode) pcWin.destroy();
+    sampleMode = sample;
     const S = getSettings();
     const cur = screen.getCursorScreenPoint(), wa = screen.getDisplayNearestPoint(cur).workArea;
-    const w = 440, h = Math.min(640, wa.height - 40);
-    const x = Math.min(Math.max(wa.x + 8, cur.x + 24), wa.x + wa.width - w - 8), y = Math.min(Math.max(wa.y + 8, cur.y - 120), wa.y + wa.height - h - 8);
+    const size = S.pcSize || S.pcBounds;
+    const width = Math.min(size?.width || 440, wa.width - 16);
+    const height = Math.min(size?.height || 640, wa.height - 16);
+    // Keep the copied item under the pointer accessible near the right screen edge too.
+    const side = cur.x + 24 + width <= wa.x + wa.width - 8 ? cur.x + 24 : cur.x - width - 24;
+    const x = Math.max(wa.x + 8, side);
+    const y = Math.min(Math.max(wa.y + 8, cur.y - 120), wa.y + wa.height - height - 8);
+    const b = S.pcRemember && S.pcBounds || { x, y, width, height };
     pending = { text, league: S.league || '' };
     if (pcWin && !pcWin.isDestroyed()) {
-      if (!S.pcBounds) pcWin.setBounds({ x, y, width: w, height: h });
-      pcWin.webContents.send('price:item', pending); pcWin.showInactive(); pcWin.focus(); return;
+      pcWin.setBounds(b);
+      if (subscribed) pcWin.webContents.send('price:item', pending);
+      if (ready) pcWin.showInactive();
+      return;
     }
-    const b = S.pcBounds || { x, y, width: w, height: h };
-    pcWin = new BrowserWindow({
-      ...b, minWidth: 340, minHeight: 300, frame: false, transparent: false, backgroundColor: '#15120e', alwaysOnTop: true, skipTaskbar: true,
-      resizable: true, show: false, title: 'Price check — P4wny Companion',
+    const popup = pcWin = new BrowserWindow({
+      ...b, ...windowOptions, minWidth: 340, minHeight: 300, backgroundColor: '#15120e',
+      skipTaskbar: true, title: 'Price check — P4wny Companion',
       webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
-    pcWin.setAlwaysOnTop(true, 'screen-saver');
-    pcWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    pcWin.loadFile(path.join(rendererDir, 'pricecheck.html'));
-    pcWin.once('ready-to-show', () => { pcWin.show(); pcWin.focus(); });
-    pcWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+    panel = installPanel(popup, screen, { keepGameCursor: S.keepGameCursor });
+    if (through) panel.passThrough(true);
+    popup.once('ready-to-show', () => {
+      ready = true;
+      if (through) popup.webContents.send('clickthrough', true);
+      if (pending) popup.showInactive();
+    });
+    popup.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
     let saveT = null;
-    const remember = () => { if (!getSettings().pcRemember) return; clearTimeout(saveT); saveT = setTimeout(() => { if (pcWin && !pcWin.isDestroyed()) { getSettings().pcBounds = pcWin.getBounds(); saveSettings(); } }, 400); };
-    pcWin.on('moved', remember); pcWin.on('resized', remember);
-    pcWin.on('blur', () => { if (getSettings().pcCloseOnBlur !== false && pcWin && !pcWin.isDestroyed() && !pcWin.webContents.isDevToolsOpened()) pcWin.hide(); });
-    pcWin.on('closed', () => { pcWin = null; });
+    const remember = () => {
+      const bounds = popup.getBounds();
+      const S = getSettings();
+      S.pcSize = { width: bounds.width, height: bounds.height };
+      if (S.pcRemember) S.pcBounds = bounds;
+      clearTimeout(saveT);
+      saveT = setTimeout(saveSettings, 400);
+    };
+    popup.on('resize', remember);
+    popup.on('moved', () => { if (getSettings().pcRemember) remember(); });
+    popup.on('blur', () => {
+      if (!through && !panel?.releasingFocus() && pending && getSettings().pcCloseOnBlur !== false && !popup.webContents.isDevToolsOpened()) dismiss();
+    });
+    popup.on('closed', () => {
+      pcWin = panel = pending = null;
+      ready = subscribed = false;
+    });
+    popup.loadFile(path.join(rendererDir, 'pricecheck.html'), { query: { mode: sample ? 'sample' : 'live' } });
   }
 
   // in-app trade site window (same session as the requests → log in once, whisper from there)
@@ -155,7 +192,7 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
   function openSite(url) {
     if (!/^https:\/\/(www\.)?pathofexile\.com\//.test(url)) return;
     // Cloudflare's "are you human" check loops inside embedded browsers, so the trade site opens in your normal browser
-    if (getSettings().tradeInApp !== true) { if (pcWin && !pcWin.isDestroyed()) pcWin.hide(); shell.openExternal(url); return; }
+    if (getSettings().tradeInApp !== true) { dismiss(); shell.openExternal(url); return; }
     if (siteWin && !siteWin.isDestroyed()) { siteWin.loadURL(url); siteWin.show(); siteWin.focus(); return; }
     const b = getSettings().tradeBounds || { width: 1200, height: 860 };
     siteWin = new BrowserWindow({ ...b, minWidth: 500, minHeight: 400, title: 'PoE2 Trade — P4wny Companion', backgroundColor: '#101014', webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -241,18 +278,24 @@ module.exports = function setupPriceCheck({ app, getSettings, saveSettings, prel
     finally { busy = false; }
   }
 
-  ipcMain.handle('price:pending', () => pending);
+  ipcMain.handle('price:pending', ({ sender }) => {
+    if (sender !== pcWin?.webContents) return null;
+    subscribed = true;
+    return pending;
+  });
   ipcMain.handle('price:search', (_e, q, league) => search(q, league));
   ipcMain.handle('price:data', (_e, name) => tradeData(name));
   ipcMain.handle('price:league', () => tradeLeague());
   ipcMain.handle('price:site', (_e, url) => openSite(String(url)));
-  ipcMain.handle('price:ninjaBuilds', (_e, skill) => { if (pcWin && !pcWin.isDestroyed()) pcWin.hide(); openNinjaBuilds(skill); });
-  ipcMain.handle('price:hide', () => { if (pcWin && !pcWin.isDestroyed()) pcWin.hide(); });
+  ipcMain.handle('price:ninjaBuilds', (_e, skill) => { dismiss(); openNinjaBuilds(skill); });
+  const preview = () => showPopup('', true);
+  ipcMain.handle('price:preview', preview);
+  ipcMain.handle('price:hide', dismiss);
   ipcMain.handle('price:text', (_e, text) => { if (itemText(text)) { showPopup(String(text)); return true; } return false; });
   ipcMain.handle('price:clip', async () => {
     const t = await readClip();
     if (t) { const g = gemName(t); if (g && getSettings().gemDirect !== false) openNinjaBuilds(g); else showPopup(t); return { ok: true }; }
     return { ok: false };
   });
-  return { trigger, showPopup };
+  return { trigger, showPopup, preview, passThrough, dismiss, setGameCursor: on => panel?.setGameCursor(on), isOpen: () => !!pending };
 };

@@ -10,12 +10,19 @@ function iconUrl(u) {
 const EXCHANGE_TYPES = ['Currency', 'Fragments', 'Abyss', 'UncutGems', 'LineageSupportGems', 'Essences', 'SoulCores', 'Idols', 'Runes', 'Ritual', 'Expedition', 'Delirium', 'Breach', 'Verisium'];
 const UNIQUE_TYPES = { weapon: 'UniqueWeapons', armour: 'UniqueArmours', accessory: 'UniqueAccessories', flask: 'UniqueFlasks', jewel: 'UniqueJewels', sanctum: 'UniqueSanctumRelics', map: 'UniqueTablets' };
 
+const sample = new URLSearchParams(location.search).get('mode') === 'sample' ? priceSample() : null;
 const PC = {
   S: {}, idx: null, stats: null, item: null, filters: [], unmatched: [], opts: {}, last: null, seq: 0,
   cur: null, // { byName: Map(name → value in primary unit), primary, secondary, rate2, icons: Map(tradeId → {text, img}) }
 
   async init() {
     this.S = await window.api.getSettings();
+    const hide = this.S.hotkeys?.toggle?.replace('Control', 'Ctrl');
+    $('#hideHint').textContent = hide ? hide + ' to hide' : 'Use × to close';
+    window.api.onClickThrough(on => {
+      const shortcut = this.S.hotkeys?.clickThrough?.replace('Control', 'Ctrl');
+      $('#hideHint').textContent = on ? 'Click-through · ' + (shortcut || 'Tray menu') : hide ? hide + ' to hide' : 'Use × to close';
+    });
     $('#close').onclick = () => window.api.priceHide();
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') window.api.priceHide();
@@ -23,6 +30,14 @@ const PC = {
     });
     $('#go').onclick = () => this.search();
     $('#site').onclick = () => this.last?.url && window.api.priceSite(this.last.url);
+    if (sample) {
+      this.stats = sample.stats;
+      this.idx = ItemParse.buildIndex(this.stats);
+      $('#source').textContent = 'Offline · sample prices';
+      $('#go').textContent = 'Show sample again';
+      $('#site').classList.add('hidden');
+      return this.load(sample);
+    }
     window.api.onPriceItem((p) => this.load(p));
     const p = await window.api.pricePending(); if (p) this.load(p);
     this.loadCurrency(); // in the background
@@ -53,8 +68,8 @@ const PC = {
     const gear = /^(armour|accessory|weapon|jewel|flask)/.test(it.category);
     this.opts = { useBase: !gear || it.rarity === 'Normal' || it.rarity === 'Magic', useIlvl: false, corrupted: it.rarity === 'Unique' ? it.corrupted : null };
     this.drawFilters();
-    $('#league').textContent = await window.api.priceLeague();
-    this.ninjaPrice(it);
+    $('#league').textContent = sample ? sample.league : await window.api.priceLeague();
+    if (!sample) this.ninjaPrice(it);
     if (it.cls === 'Skill Gems' || it.cls === 'Meta Gems') { this.status('Skill gems are rarely traded — press Search to check prices anyway.'); return; }
     if (it.unidentified && it.rarity !== 'Unique') { this.status('Unidentified rare/magic items can only be priced by base. Searching the base…'); }
     this.search();
@@ -105,12 +120,13 @@ const PC = {
   async search() {
     if (!this.item) return;
     const seq = this.seq, q = ItemParse.query(this.item, this.filters, this.opts);
-    $('#go').disabled = true; this.status('Asking the trade site…');
-    const r = await window.api.priceSearch(q);
+    $('#go').disabled = true;
+    if (!sample) this.status('Asking the trade site…');
+    const r = sample ? sample.result : await window.api.priceSearch(q);
     $('#go').disabled = false;
     if (seq !== this.seq) return;
     if (!r.ok) { this.status(r.error + (r.limited ? '' : ''), true); if (r.limited) this.retryIn(r.limited); return; }
-    this.last = r; $('#site').disabled = false;
+    this.last = r; $('#site').disabled = !r.url;
     $('#total').textContent = `${r.total} listed · ${r.league}`;
     if (r.listings[0]?.icon && !$('#icon').innerHTML) $('#icon').innerHTML = `<img src="${esc(iconUrl(r.listings[0].icon))}" alt="">`;
     if (!r.total) { this.status('Nothing listed with these filters — untick a few mods or lower the minimums and search again.'); if (!$('#ninja').textContent) $('#worth').classList.add('hidden'); return; }

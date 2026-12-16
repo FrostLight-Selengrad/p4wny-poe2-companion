@@ -5,8 +5,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: p4icon: p4data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>PoE2 Companion Mac</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="overlay.css">
 </head>
-<body>
+<body class="tracker">
 <div id="bubble" class="mini" title="Click to open · drag to move · right-click to pin"><span>◆</span><b class="pin">📌</b></div>
 <div id="miniTimer" class="mini" title="Click to open · drag to move · right-click to pin"><div class="mt-act" id="mtAct">ACT 1</div><div class="mt-time" id="mtTime">0:00.00</div><div class="mt-delta" id="mtDelta"></div><div class="mt-btns"><button id="mtPlay" title="Start / pause / resume">▶</button><button id="mtStop" title="Stop (finish run)">⏹</button></div><b class="pin">📌</b></div>
 <div id="shell">
@@ -118,7 +119,7 @@
         <button id="punit" title="Switch price unit">⇄ unit</button>
         <button id="pfull" class="primary" title="Open the full tracker (Ctrl+Shift+E)">⤢ Full</button>
       </div>
-      <div class="pchint small"><b>Price check:</b> copy an English item description in PoE2, then press <kbd id="pcKey">Ctrl+Shift+D</kbd> or <button id="pcClip">check copied item</button></div>
+      <div class="pchint small"><b>Price check:</b> copy an English item description in PoE2, then press <kbd id="pcKey">Ctrl+Shift+D</kbd> or <button id="pcClip">check copied item</button> · <button id="pcSample">Offline preview</button></div>
       <input id="psearch" type="search" placeholder="Search… e.g. divine, exalted, essence">
       <div id="pcompare" class="hidden"></div>
       <div id="pstatus" class="muted small"></div>
@@ -149,6 +150,8 @@
       <div class="row"><button id="logAuto">Auto-detect</button><button id="logPick">Browse…</button><button id="logApply" class="primary">Use</button></div>
       <h3>Overlay</h3>
       <label class="row">Opacity <input id="opacity" type="range" min="0.4" max="1" step="0.02"></label>
+      <label class="cursor-pref"><input id="keepGameCursor" type="checkbox">Keep game cursor</label>
+      <div class="muted small">Only input fields take keyboard focus. Turn off for standard macOS pointer behaviour.</div>
       <h3>Hotkeys</h3>
       <div class="muted small">Click a box, then press the key or combination (e.g. F6 or Ctrl+Shift+P). Backspace clears it. Works while the game has focus.</div>
       <div id="hkList"></div>
@@ -187,5 +190,6 @@
   <div id="lightbox" class="hidden"><img alt=""><div class="cap"></div></div>
 </div>
 <script src="app.js"></script>
+<script src="overlay.js"></script>
 </body>
 </html>

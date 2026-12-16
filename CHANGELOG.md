@@ -1,5 +1,21 @@
 # Changelog
 
+## Mac 0.12.1-beta.3 · 16 December 2026
+
+This release includes the overlay changes tested in the local beta.2 build.
+
+- Keep game cursor is enabled by default. Mouse interaction leaves the game in control of the keyboard until you click an input field.
+- Control + Shift + O hides both overlay panels. Control + Shift + X passes clicks through the entire overlay, including headers.
+- Drag wider side grips and corners to resize either panel. Listing times stay clear of both scrollbars.
+- Prices → Offline preview opens a sample amulet with 16 simulated listings. No clipboard access or trade requests are needed for the preview.
+
+## Mac 0.12.1-beta.1 · 16 December 2026
+
+- First Apple Silicon prerelease of the free, non-commercial port of [P4wnyhof’s original companion](https://github.com/P4wnyhof/p4wny-poe2-companion).
+- Added Steam and standalone log discovery, manual item copying, Mac shortcuts, and Mac release checks.
+
+## Upstream history
+
 ## 0.12.1
 - Swords moved into Vendor → Weapon / base types (Sword (any), One-hand sword, Two-hand sword); the separate Swords tab is gone.
 

@@ -1,7 +1,7 @@
 {
   "name": "p4wny-poe2-companion-macos",
   "productName": "PoE2 Companion Mac",
-  "version": "0.12.1-beta.1",
+  "version": "0.12.1-beta.3",
   "description": "Free, non-commercial macOS companion for Path of Exile 2 on Apple Silicon. Campaign overlay, XP tracking, regex tools, timer and item prices. Based on P4wnyhof’s companion.",
   "main": "main.js",
   "author": "P4wnyhof",

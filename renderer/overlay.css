@@ -1,0 +1,56 @@
+/* Space for resize handles belongs to the window frame, never to its controls. */
+body:not(.collapsed) {
+  --side: 12px;
+  --cap: 9px;
+  padding: var(--cap) var(--side);
+  overflow: hidden;
+  cursor: default;
+}
+body.tracker:not(.collapsed) { background: rgba(22,18,14,.91); border-radius: 12px; }
+body.collapsed .resize-edge, body.ct .resize-edge { display: none; }
+.resize-edge {
+  position: fixed;
+  z-index: 100;
+  -webkit-app-region: no-drag;
+  touch-action: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  --grip: #806541;
+}
+.resize-edge:is(:hover, .dragging) { --grip: #efc87e; background: #e5b66116; }
+.edge-w, .edge-e { top: var(--cap); bottom: var(--cap); width: var(--side); cursor: ew-resize; }
+.edge-n, .edge-s { left: var(--side); right: var(--side); height: var(--cap); cursor: ns-resize; }
+.edge-w, .edge-nw, .edge-sw { left: 0; }
+.edge-e, .edge-ne, .edge-se { right: 0; }
+.edge-n, .edge-ne, .edge-nw { top: 0; }
+.edge-s, .edge-se, .edge-sw { bottom: 0; }
+.edge-nw, .edge-se, .edge-ne, .edge-sw { width: var(--side); height: var(--cap); }
+.edge-nw, .edge-se { cursor: nwse-resize; }
+.edge-ne, .edge-sw { cursor: nesw-resize; }
+.resize-edge::after { content: ''; border-radius: 3px; background: var(--grip); pointer-events: none; }
+.edge-w::after, .edge-e::after { width: 3px; height: 44px; }
+.edge-n::after, .edge-s::after { width: 44px; height: 2px; }
+:is(main, #list)::-webkit-scrollbar { width: 9px; height: 9px; }
+:is(main, #list)::-webkit-scrollbar-track { background: #100e0b70; border-radius: 8px; }
+:is(main, #list)::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background: #806541 padding-box;
+  min-height: 28px;
+}
+:is(main, #list)::-webkit-scrollbar-thumb:hover { background-color: #c8a464; }
+:is(main, #list)::-webkit-scrollbar-corner { background: transparent; }
+
+.cursor-pref { display: flex; align-items: center; gap: 7px; margin: 10px 0 3px; cursor: pointer; }
+.cursor-pref input { width: auto; margin: 0; accent-color: var(--gold); }
+/* Show the direction on the grip itself even when the game owns the cursor. */
+.game-cursor .resize-edge:is(:hover, .dragging)::before {
+  position: absolute;
+  color: #ffe0a2;
+  background: #241e15;
+  font: bold 12px/1 system-ui, sans-serif;
+  pointer-events: none;
+}
+.game-cursor :is(.edge-e, .edge-w):is(:hover, .dragging)::before { content: '↔'; }
+.game-cursor :is(.edge-n, .edge-s):is(:hover, .dragging)::before { content: '↕'; font-size: 9px; }

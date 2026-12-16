@@ -39,7 +39,6 @@ section input { margin: 4px 0; }
 #tabs button { flex: 1; border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; color: var(--muted); }
 #tabs button.on { background: var(--panel); color: var(--gold2); border-color: var(--line); }
 main { flex: 1; overflow-y: auto; padding: 8px 10px; background: var(--panel); margin: 0 8px; border: 1px solid var(--line); border-top: none; border-radius: 0 0 8px 8px; user-select: text; }
-main::-webkit-scrollbar { width: 6px; } main::-webkit-scrollbar-thumb { background: #4a3d28; border-radius: 3px; }
 .tab { display: none; } .tab.on { display: block; }
 
 /* campaign */

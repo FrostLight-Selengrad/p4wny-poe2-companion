@@ -1,0 +1,60 @@
+name: Publish locally verified Mac beta
+on:
+  push:
+    branches: [release/mac-0.12.1-beta.3]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'FrostLight-Selengrad/p4wny-poe2-companion' && github.ref == 'refs/heads/release/mac-0.12.1-beta.3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test test/*.test.js
+      - name: Match every file, executable bit and symlink to the desktop-tested app
+        run: |
+          set -euo pipefail
+          echo "7abce885f53d1375e94f4b45d99fd1cfef901c22b8cb22b6c73153fd5e13e0e0  packaging/signature-data.zlib" | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/electron/electron/releases/download/v45.4.1/electron-v45.4.1-darwin-arm64.zip -o electron.zip
+          zip=PoE2-Companion-v0.12.1-beta.3-macos-arm64.zip
+          python3 packaging/pack.py pack electron.zip packaging/signature-data.zlib "$zip" 74cac1028ae1308f5e8204e4063e44a7619bf1aa8b8ca6e1edbc7ae4119482a2
+          sha256sum "$zip" | tee "$zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-beta
+          path: PoE2-Companion-*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b34bc999e2ee85ed08fb1a59710317e6d097de1
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-beta
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.12.1-beta.3
+          zip="PoE2-Companion-$tag-macos-arm64.zip"
+          sha256sum -c "$zip.sha256"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release already exists"
+            exit 0
+          fi
+          gh release create "$tag" "$zip" "$zip.sha256" --target 8b34bc999e2ee85ed08fb1a59710317e6d097de1 --prerelease --title "PoE2 Companion Mac $tag · Apple Silicon" --notes-file RELEASE.md

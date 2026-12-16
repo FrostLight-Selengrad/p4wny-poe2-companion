@@ -55,3 +55,5 @@ The build script verifies a pinned Electron runtime and packages the local sourc
 ## Credits and licensing
 
 The original [MIT license](LICENSE) is preserved. The non-commercial purpose describes this project and does not narrow the MIT grant. [Third-party notices](THIRD_PARTY_NOTICES.txt) credit ExileXP, the PoE2 Wiki and GuyThatDies. Wiki illustrations have separate CC BY-NC 3.0 terms. Path of Exile 2 belongs to Grinding Gear Games.
+
+[What has been tested on macOS](docs/TESTING.md) · [Fast unit checks](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/actions/workflows/test.yml)

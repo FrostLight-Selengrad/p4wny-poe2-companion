@@ -14,13 +14,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-26-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   verify:
     if: github.repository == 'FrostLight-Selengrad/p4wny-poe2-companion'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,58 @@
+name: Publish locally verified Mac beta
+on:
+  push:
+    branches: [release/mac-0.12.1-beta.1]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'FrostLight-Selengrad/p4wny-poe2-companion'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test test/*.test.js
+      - name: Match every file, executable bit and symlink to the desktop-tested app
+        run: |
+          set -euo pipefail
+          echo "d963d1b06781f59bed1ef7f956ad57acbae0066b22b6a68d7290f3f106e95bf9  packaging/signature-data.zlib" | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/electron/electron/releases/download/v45.4.1/electron-v45.4.1-darwin-arm64.zip -o electron.zip
+          zip=PoE2-Companion-v0.12.1-beta.1-macos-arm64.zip
+          python3 packaging/pack.py pack electron.zip packaging/signature-data.zlib "$zip" e95a9079b1846281e9eaae5fc69df7613fe898a049fbf9809f4de9041d91fa59
+          sha256sum "$zip" | tee "$zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-beta
+          path: PoE2-Companion-*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 708791ecbeb0de57c1b13e9d2a19bfb1b7aaf5be
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-beta
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.12.1-beta.1
+          zip="PoE2-Companion-$tag-macos-arm64.zip"
+          sha256sum -c "$zip.sha256"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release already exists"
+            exit 0
+          fi
+          printf '\nVerified on an Apple Silicon Mac with macOS 27.3. The app opened the shared Steam log and displayed campaign progress, price data and regex controls. All seven default shortcuts registered. [Test matrix](https://github.com/FrostLight-Selengrad/p4wny-poe2-companion/blob/main/docs/TESTING.md).\n' >> RELEASE.md
+          gh release create "$tag" "$zip" "$zip.sha256" --target 708791ecbeb0de57c1b13e9d2a19bfb1b7aaf5be --prerelease --title "PoE2 Companion Mac $tag · Apple Silicon" --notes-file RELEASE.md
